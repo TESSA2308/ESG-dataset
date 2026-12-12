@@ -1,0 +1,12 @@
+input_excel: "D:/sulu/FTSE100 DATA CLEANING.xlsx"
+processed_dir: "data/processed"
+external_dir: "data/external"
+outputs_tables_dir: "outputs/tables"
+outputs_figures_dir: "outputs/figures"
+csrhub_glob: "csrhub.*"
+sample_years: [2019, 2020, 2021, 2022, 2023]
+history_start_year: 2018
+winsor_lower: 0.01
+winsor_upper: 0.99
+vif_threshold: 5.0
+min_sector_firms_for_fe: 10
