@@ -32,7 +32,8 @@ def run_robustness_suite(bundle: PanelBundle) -> pd.DataFrame:
     all_rows.extend(_run_check(strict, "lagged_esg_full", esg_col="esg_lag1"))
     all_rows.extend(_run_check(strict[strict["year"] >= 2020], "lagged_esg_2020_2023", esg_col="esg_lag1"))
     all_rows.extend(_run_check(bundle.ever_member_panel, "ever_members", esg_col="esg"))
-    all_rows.extend(_run_check(strict[~strict["is_financial"]], "non_financials_only", esg_col="esg"))
+    fin_mask = strict["is_financial"].astype("boolean").fillna(False).astype(bool)
+    all_rows.extend(_run_check(strict[~fin_mask], "non_financials_only", esg_col="esg"))
 
     raw_df = strict.copy()
     for col in ("roa", "roe", "stock_return", "leverage", "revenue_growth"):

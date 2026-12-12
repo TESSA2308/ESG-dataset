@@ -209,3 +209,50 @@ def test_diagnostics_handles_empty_and_zero_variance_edge_cases() -> None:
     mundlak_single = run_mundlak_test(single_entity, "roa", ["esg"])
     assert mundlak_single["status"] == "no_varying_means"
     assert mundlak_single["recommended"] == "RE"
+
+
+def test_mundlak_test_handles_rank_deficient_and_zero_cov() -> None:
+    # Case 1: Exact linear relationship -> zero residuals -> v_m has rank 0
+    rng = np.random.default_rng(1)
+    rows = []
+    for i in range(6):
+        for yr in range(2019, 2024):
+            rows.append({"ric": f"F{i}", "year": yr, "esg": rng.normal()})
+    df_zero = pd.DataFrame(rows)
+    df_zero["mean_esg"] = df_zero.groupby("ric")["esg"].transform("mean")
+    df_zero["roa"] = 1.5 * df_zero["esg"] + 3.0 * df_zero["mean_esg"]
+
+    res_zero = run_mundlak_test(df_zero, "roa", ["esg"])
+    assert res_zero["status"] == "rank_deficient"
+    assert res_zero["df"] == 0
+    assert np.isnan(res_zero["statistic"])
+    assert np.isnan(res_zero["p_value"])
+    assert res_zero["recommended"] == "FE"
+
+    # Case 2: 4 firms, 2 predictors where 2 clusters have zero residual -> rank(v_m) == 1 < 2
+    rows2 = []
+    for i in range(4):
+        for yr in range(2019, 2025):
+            rows2.append({
+                "ric": f"G{i}",
+                "year": yr,
+                "x1": rng.normal(),
+                "x2": rng.normal(),
+            })
+    df_part = pd.DataFrame(rows2)
+    for col in ("x1", "x2"):
+        df_part[f"m_{col}"] = df_part.groupby("ric")[col].transform("mean")
+    exog_part = sm.add_constant(df_part[["x1", "x2", "m_x1", "m_x2"]], has_constant="add")
+    yr_d = pd.get_dummies(df_part["year"], drop_first=True, dtype=float).to_numpy()
+    X_full = np.hstack([exog_part.to_numpy(), yr_d])
+    mask_23 = df_part["ric"].isin(["G2", "G3"]).to_numpy()
+    _, _, vt = np.linalg.svd(X_full[mask_23].T, full_matrices=True)
+    y_part = 1.0 * df_part["x1"] + 2.0 * df_part["m_x1"]
+    y_part.loc[mask_23] += vt[-1]
+    df_part["roa"] = y_part
+
+    res_part = run_mundlak_test(df_part, "roa", ["x1", "x2"])
+    assert res_part["df"] == 1
+    assert res_part["status"] == "rank_deficient"
+    assert np.isfinite(res_part["statistic"])
+    assert 0.0 <= res_part["p_value"] <= 1.0

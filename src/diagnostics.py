@@ -239,12 +239,24 @@ def run_mundlak_test(
             "status": "singular",
         }
 
+    v_m = 0.5 * (v_m + v_m.T)
+    rank = int(np.linalg.matrix_rank(v_m))
+    if rank == 0 or float(np.max(np.abs(v_m))) <= 1e-14:
+        return {
+            "statistic": np.nan,
+            "df": 0,
+            "p_value": np.nan,
+            "recommended": "FE",
+            "status": "rank_deficient",
+        }
+
     stat = float(max(0.0, float(b_m.T @ np.linalg.pinv(v_m) @ b_m)))
-    p_val = float(stats.chi2.sf(stat, df=len(present_means)))
+    p_val = float(stats.chi2.sf(stat, df=rank))
+    status = "rank_deficient" if rank < len(present_means) else "ok"
     return {
         "statistic": stat,
-        "df": len(present_means),
+        "df": rank,
         "p_value": p_val,
         "recommended": "FE" if p_val < 0.05 else "RE",
-        "status": "ok",
+        "status": status,
     }

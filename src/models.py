@@ -54,14 +54,21 @@ def _build_constant_exog(frame: pd.DataFrame, cols: List[str]) -> pd.DataFrame:
     return _drop_collinear_columns(exog)
 
 
-def _fit_fe(panel: pd.DataFrame, dep_var: str, fe_vars: List[str]):
-    """Fit Entity + Time Fixed Effects with firm-clustered SEs, suppressing expected absorption warnings."""
+def _fit_fe(
+    panel: pd.DataFrame, dep_var: str, fe_vars: List[str], clustered: bool = True
+):
+    """Fit Entity + Time Fixed Effects (firm-clustered by default), suppressing expected absorption warnings."""
     exog_fe = _build_constant_exog(panel, fe_vars)
+    fit_kw = (
+        {"cov_type": "clustered", "cluster_entity": True}
+        if clustered
+        else {"cov_type": "unadjusted"}
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", AbsorbingEffectWarning)
         return PanelOLS(
             panel[dep_var], exog_fe, entity_effects=True, time_effects=True, drop_absorbed=True
-        ).fit(cov_type="clustered", cluster_entity=True)
+        ).fit(**fit_kw)
 
 
 def _fit_re(
@@ -69,8 +76,9 @@ def _fit_re(
     dep_var: str,
     exog_vars: List[str],
     include_sector_dummies: bool = True,
+    clustered: bool = True,
 ):
-    """Fit Time-FE Random Effects with firm-clustered SEs; return None if between-df is insufficient."""
+    """Fit Time-FE Random Effects; return None if between-df is insufficient."""
     re_frame = panel[exog_vars].copy()
     if include_sector_dummies and "trbc_sector" in panel.columns and panel["trbc_sector"].nunique() > 1:
         sec_dummies = pd.get_dummies(panel["trbc_sector"], prefix="sec", drop_first=True, dtype=float)
@@ -79,8 +87,13 @@ def _fit_re(
     yr_dummies.index = panel.index
     re_design = pd.concat([re_frame, yr_dummies], axis=1)
     exog_re = _build_constant_exog(re_design, list(re_design.columns))
+    fit_kw = (
+        {"cov_type": "clustered", "cluster_entity": True}
+        if clustered
+        else {"cov_type": "unadjusted"}
+    )
     try:
-        return RandomEffects(panel[dep_var], exog_re).fit(cov_type="clustered", cluster_entity=True)
+        return RandomEffects(panel[dep_var], exog_re).fit(**fit_kw)
     except ValueError:
         return None
 
@@ -153,8 +166,35 @@ def fit_fe_and_re(
         }
         selected = "FE"
     else:
-        hausman = run_hausman_test(fe_res, re_res)
-        selected = hausman["recommended"] if hausman["status"] == "ok" else mundlak["recommended"]
+        # Classical Hausman (1978) requires unadjusted/homoskedastic covariances where RE is efficient under H0
+        fe_unadj = _fit_fe(panel, dep_var, fe_vars, clustered=False)
+        re_unadj = _fit_re(
+            panel,
+            dep_var,
+            exog_vars,
+            include_sector_dummies=include_sector_dummies,
+            clustered=False,
+        )
+        if re_unadj is None:
+            hausman = {
+                "statistic": np.nan,
+                "df": 0,
+                "p_value": np.nan,
+                "recommended": "FE",
+                "status": "insufficient_entities_for_re",
+            }
+        else:
+            hausman = run_hausman_test(fe_unadj, re_unadj)
+
+        # Under firm-clustered SEs, cluster-robust Mundlak is the primary selection criterion
+        if mundlak["status"] == "ok":
+            selected = str(mundlak["recommended"])
+        elif hausman["status"] == "ok":
+            selected = str(hausman["recommended"])
+        elif mundlak["recommended"] in ("FE", "RE"):
+            selected = str(mundlak["recommended"])
+        else:
+            selected = "FE"
 
     return {
         "fe": fe_res,
@@ -221,6 +261,13 @@ def run_pillar_models(
                     {"pillar": "joint", "vif_split_triggered": split_mode},
                 )
             )
+            if fitted_joint["re"] is not None:
+                coef_rows.extend(
+                    _extract_coef_rows(
+                        fitted_joint["re"], "pillar_joint", dep, "RE",
+                        {"pillar": "joint", "vif_split_triggered": split_mode},
+                    )
+                )
     return vif_df, pd.DataFrame(coef_rows)
 
 
@@ -229,7 +276,8 @@ def run_sector_models(
 ) -> Dict[str, pd.DataFrame]:
     """Run H3 Financials vs Non-Financials, ESG x Sector interactions, and split-samples."""
     fin_rows: List[Dict] = []
-    for label, sub in [("Financials", df[df["is_financial"]]), ("Non-Financials", df[~df["is_financial"]])]:
+    fin_mask = df["is_financial"].astype("boolean").fillna(False).astype(bool)
+    for label, sub in [("Financials", df[fin_mask]), ("Non-Financials", df[~fin_mask])]:
         for dep in ("roa", "roe", "stock_return"):
             sub_clean = sub[["ric", "year", dep, "esg"] + BASE_CONTROLS].dropna()
             if len(sub_clean) < 12 or sub_clean["ric"].nunique() < 3:
@@ -267,20 +315,26 @@ def run_sector_models(
     split_rows: List[Dict] = []
     fe_vars = [v for v in ["esg"] + BASE_CONTROLS if v != "firm_age"]
     for sec, sub in df.groupby("trbc_sector"):
-        n_firms = int(sub["ric"].nunique())
-        low_n_flag = n_firms < min_sector_firms
         for dep in ("roa", "roe", "stock_return"):
             sub_clean = sub[["ric", "year", dep, "esg"] + BASE_CONTROLS].dropna()
-            if len(sub_clean) < 12 or sub_clean["ric"].nunique() < 3:
+            n_eff_firms = int(sub_clean["ric"].nunique())
+            if len(sub_clean) < 12 or n_eff_firms < 5:
                 continue
+            low_n_flag = n_eff_firms < min_sector_firms
             try:
                 fe_res = _fit_fe(sub_clean.set_index(["ric", "year"]), dep, fe_vars)
             except ValueError:
                 continue
+            if (
+                getattr(fe_res, "df_resid", 0) < 5
+                or not np.all(np.isfinite(fe_res.std_errors))
+                or bool((fe_res.std_errors <= 1e-10).any())
+            ):
+                continue
             split_rows.extend(
                 _extract_coef_rows(
                     fe_res, "sector_split", dep, "FE",
-                    {"sector": sec, "n_firms": n_firms, "low_n_warning": low_n_flag},
+                    {"sector": sec, "n_firms": n_eff_firms, "low_n_warning": low_n_flag},
                 )
             )
 
