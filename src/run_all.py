@@ -97,11 +97,15 @@ def run_pipeline(config_path: Path | str = "config.yaml") -> Dict:
         pillar_coefs,
         cfg.outputs_figures_dir,
     )
+    from src.dashboard import build_dashboard_html
+
+    dashboard_path = build_dashboard_html(config_path)
     return {
         "strict_rows": len(strict),
         "ever_member_rows": len(bundle.ever_member_panel),
         "csrhub_status": csrhub_res.status,
         "figures": [str(f) for f in figs],
+        "dashboard_html": str(dashboard_path),
     }
 
 
