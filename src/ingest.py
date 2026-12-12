@@ -73,12 +73,15 @@ def _clean_str(val: Any) -> str | None:
 
 
 def _to_float(val: Any) -> float:
-    if val is None or (isinstance(val, str) and val.strip().upper() in _MISSING_SENTINELS):
+    if val is None or isinstance(val, (bool, np.bool_)):
+        return np.nan
+    if isinstance(val, str) and val.strip().upper() in _MISSING_SENTINELS:
         return np.nan
     try:
-        return float(val)
+        num = float(val)
     except (TypeError, ValueError):
         return np.nan
+    return num if np.isfinite(num) else np.nan
 
 
 def _parse_fy(val: Any) -> int | None:
@@ -327,7 +330,12 @@ def load_and_harmonize(
     finally:
         wb.close()
 
-    firm_years = pd.concat([merged_df, missing_df], ignore_index=True)
+    frames = [df for df in (merged_df, missing_df) if not df.empty]
+    firm_years = (
+        pd.concat(frames, ignore_index=True)
+        if frames
+        else pd.DataFrame(columns=FIRM_YEAR_COLUMNS)
+    )
     if not firm_years.empty:
         firm_years = firm_years.sort_values(["ric", "year"]).reset_index(drop=True)
     audit_log = pd.DataFrame(audit_merged + audit_missing, columns=AUDIT_COLUMNS)

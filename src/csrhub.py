@@ -32,6 +32,8 @@ def _load_csrhub_file(path: Path) -> pd.DataFrame:
     out = out[out["ric"] != ""].copy()
     out["year"] = out["year"].astype(int)
     out["csrhub_esg"] = pd.to_numeric(out["csrhub_esg"], errors="coerce")
+    out = out.dropna(subset=["csrhub_esg"]).copy()
+    out = out.drop_duplicates(subset=["ric", "year"], keep="first").reset_index(drop=True)
     return out[["ric", "year", "csrhub_esg"]]
 
 
@@ -83,6 +85,13 @@ def run_optional_csrhub_check(
     if len(valid) < 2:
         return CSRHubResult(
             status="insufficient_overlap",
+            concordance=concordance,
+            regressions=pd.DataFrame(),
+        )
+
+    if valid["csrhub_esg"].nunique() < 2:
+        return CSRHubResult(
+            status="constant_scores",
             concordance=concordance,
             regressions=pd.DataFrame(),
         )

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from src.ingest import FIRM_YEAR_COLUMNS, IngestedData
-from src.panel import WINSOR_COLS, PanelBundle, build_panels
+from src.panel import WINSOR_COLS, PanelBundle, _winsorize_series, build_panels
 
 
 def test_panel_computes_lags_and_negative_rev_growth_before_membership_filter() -> None:
@@ -189,3 +189,37 @@ def test_panel_handles_empty_inputs() -> None:
     assert bundle.ever_member_panel.empty
     for col in WINSOR_COLS:
         assert f"{col}_raw" in bundle.strict_panel.columns
+
+
+def test_winsorize_series_coerces_object_dtype() -> None:
+    s = pd.Series([1.0, None, "500.0", "bad", 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], dtype=object)
+    res = _winsorize_series(s, 0.1, 0.9)
+    assert pd.api.types.is_numeric_dtype(res)
+    assert res.max() < 500.0
+    assert np.isnan(res.iloc[1])
+    assert np.isnan(res.iloc[3])
+
+    # Verify build_panels also handles object-dtype outcome columns cleanly
+    membership = pd.DataFrame([{"ric": f"F{i}.L", "company_name": f"F{i}", "year": 2020} for i in range(10)])
+    rows = []
+    for i in range(10):
+        rows.append({
+            "ric": f"F{i}.L", "company_name": f"F{i}", "year": 2020,
+            "esg": 50.0 + i, "env": 50.0, "soc": 50.0, "gov": 50.0,
+            "roa": "500.0" if i == 9 else float(i + 1),
+            "roe": None if i == 0 else float((i + 1) * 2),
+            "total_assets": 100.0, "total_debt": 20.0, "revenue": 100.0,
+            "stock_return": float(i),
+            "trbc_sector": "Industrials", "founded_year": 2000.0, "source": "merged",
+        })
+    fy_df = pd.DataFrame(rows)
+    fy_df["roa"] = fy_df["roa"].astype(object)
+    fy_df["roe"] = fy_df["roe"].astype(object)
+    bundle = build_panels(
+        IngestedData(membership=membership, firm_years=fy_df, audit_log=pd.DataFrame()),
+        sample_years=[2020],
+        winsor_lower=0.1,
+        winsor_upper=0.9,
+    )
+    assert pd.api.types.is_numeric_dtype(bundle.strict_panel["roa"])
+    assert bundle.strict_panel["roa"].max() < 500.0

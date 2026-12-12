@@ -28,7 +28,7 @@ def load_config(path: Path | str = "config.yaml") -> PipelineConfig:
     raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     base_dir = cfg_path.parent
     return PipelineConfig(
-        input_excel=Path(raw["input_excel"]),
+        input_excel=(base_dir / raw["input_excel"]).resolve(),
         processed_dir=(base_dir / raw["processed_dir"]).resolve(),
         external_dir=(base_dir / raw["external_dir"]).resolve(),
         outputs_tables_dir=(base_dir / raw["outputs_tables_dir"]).resolve(),

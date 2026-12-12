@@ -60,6 +60,11 @@ def run_pipeline(config_path: Path | str = "config.yaml") -> Dict:
     robustness_df = run_robustness_suite(bundle)
     csrhub_res = run_optional_csrhub_check(strict, cfg.external_dir, cfg.csrhub_glob)
 
+    csrhub_concordance = (
+        csrhub_res.concordance
+        if not csrhub_res.concordance.empty
+        else pd.DataFrame([{"status": csrhub_res.status}])
+    )
     tables: Dict[str, pd.DataFrame] = {
         "descriptives_all": desc_all.reset_index(),
         "descriptives_fin": desc_fin.reset_index(),
@@ -74,7 +79,7 @@ def run_pipeline(config_path: Path | str = "config.yaml") -> Dict:
         "sector_interactions": sector_out["sector_interactions"],
         "sector_splits": sector_out["sector_splits"],
         "robustness": robustness_df,
-        "csrhub_concordance": csrhub_res.concordance,
+        "csrhub_concordance": csrhub_concordance,
         "csrhub_regressions": csrhub_res.regressions,
     }
 

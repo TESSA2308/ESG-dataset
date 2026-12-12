@@ -1,8 +1,10 @@
 from pathlib import Path
+import warnings
+import numpy as np
 import openpyxl
 import pandas as pd
 import pytest
-from src.ingest import load_and_harmonize
+from src.ingest import _to_float, load_and_harmonize
 
 
 def _build_synthetic_workbook(path: Path) -> None:
@@ -163,3 +165,32 @@ def test_load_and_harmonize_handles_short_rows_and_all_missing_merged(tmp_path: 
         & (data.audit_log["issue"] == "all_esg_and_financials_missing_in_merged")
     ]
     assert len(missing_audit) == 1
+
+
+def test_to_float_rejects_bool_and_non_finite() -> None:
+    assert np.isnan(_to_float(True))
+    assert np.isnan(_to_float(False))
+    assert np.isnan(_to_float(np.bool_(True)))
+    assert np.isnan(_to_float(np.inf))
+    assert np.isnan(_to_float(-np.inf))
+    assert np.isnan(_to_float("inf"))
+    assert np.isnan(_to_float("-inf"))
+    assert _to_float("42.5") == pytest.approx(42.5)
+
+
+def test_load_and_harmonize_empty_missing_sheet_emits_no_warning(tmp_path: Path) -> None:
+    xlsx = tmp_path / "empty_missing.xlsx"
+    _build_synthetic_workbook(xlsx)
+    wb = openpyxl.load_workbook(xlsx)
+    ws_missing = wb["MISSING COMPANY DATA"]
+    ws_missing.delete_rows(2, ws_missing.max_row)
+    wb.save(xlsx)
+    wb.close()
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        data = load_and_harmonize(xlsx, years=[2019, 2020])
+
+    future_warns = [w for w in caught if issubclass(w.category, FutureWarning)]
+    assert future_warns == []
+    assert not data.firm_years.empty

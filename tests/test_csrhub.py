@@ -136,3 +136,35 @@ def test_csrhub_handles_re_none_gracefully(tmp_path: Path) -> None:
     assert res.concordance.loc[0, "pearson_r"] > 0.99
     assert not res.regressions.empty
     assert set(res.regressions["estimator"]) == {"FE"}
+
+
+def test_csrhub_deduplicates_duplicate_ric_year_rows(tmp_path: Path) -> None:
+    df = _synthetic_panel(15)
+    csrhub_df = df[["ric", "year"]].copy()
+    csrhub_df["csrhub_esg"] = df["esg"] * 0.9 + 5.0
+
+    # Prepend a NaN duplicate for F0.L 2019 and append a conflicting duplicate for F0.L 2019 & F1.L 2020
+    dup_nan = pd.DataFrame([{"ric": "F0.L", "year": 2019, "csrhub_esg": np.nan}])
+    dup_conflict = csrhub_df.iloc[:3].copy()
+    dup_conflict["csrhub_esg"] = 999.0
+    combined = pd.concat([dup_nan, csrhub_df, dup_conflict], ignore_index=True)
+    combined.to_csv(tmp_path / "csrhub.csv", index=False)
+
+    res = run_optional_csrhub_check(df, tmp_path)
+    assert res.status == "completed"
+    assert res.concordance.loc[0, "n_matched"] == len(df)
+    assert res.concordance.loc[0, "pearson_r"] > 0.99
+    assert not res.regressions.empty
+
+
+def test_csrhub_returns_constant_scores_early(tmp_path: Path) -> None:
+    df = _synthetic_panel(15)
+    csrhub_df = df[["ric", "year"]].copy()
+    csrhub_df["csrhub_esg"] = 50.0
+    csrhub_df.to_csv(tmp_path / "csrhub.csv", index=False)
+
+    res = run_optional_csrhub_check(df, tmp_path)
+    assert res.status == "constant_scores"
+    assert res.concordance.loc[0, "n_matched"] == len(df)
+    assert np.isnan(res.concordance.loc[0, "pearson_r"])
+    assert res.regressions.empty

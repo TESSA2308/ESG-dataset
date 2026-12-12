@@ -17,6 +17,7 @@ class PanelBundle:
 
 
 def _winsorize_series(s: pd.Series, lower: float, upper: float) -> pd.Series:
+    s = pd.to_numeric(s, errors="coerce")
     valid = s.dropna()
     if valid.empty or (lower <= 0.0 and upper >= 1.0):
         return s.copy()
@@ -66,8 +67,9 @@ def _prepare_features(df: pd.DataFrame) -> pd.DataFrame:
 def _apply_winsorization(df: pd.DataFrame, lower: float, upper: float) -> pd.DataFrame:
     out = df.copy()
     for col in WINSOR_COLS:
-        out[f"{col}_raw"] = out[col]
-        out[col] = _winsorize_series(out[col], lower, upper)
+        numeric_col = pd.to_numeric(out[col], errors="coerce")
+        out[f"{col}_raw"] = numeric_col
+        out[col] = _winsorize_series(numeric_col, lower, upper)
     return out
 
 
