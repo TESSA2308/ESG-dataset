@@ -136,3 +136,55 @@ def test_generate_figures_handles_joint_and_separate_pillar_coefs(tmp_path: Path
 
     _assert_valid_png_outputs(paths, tmp_path)
     assert _filter_plot_warnings(caught) == []
+
+
+def test_esg_vs_cfp_trends_plots_esg_and_integer_year_ticks(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
+
+    df = _synthetic_panel(18)
+    corr = compute_correlations(df, ["esg", "env", "soc", "gov", "roa", "roe", "stock_return"])
+    primary = run_primary_models(df)
+    _, pillars = run_pillar_models(df)
+
+    captured_figs = []
+    orig_close = plt.close
+
+    def _capture_close(fig=None):
+        if fig is not None:
+            captured_figs.append(fig)
+        return orig_close(fig)
+
+    monkeypatch.setattr(plt, "close", _capture_close)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        paths = generate_figures(df, corr, primary["coefficients"], pillars, tmp_path)
+
+    _assert_valid_png_outputs(paths, tmp_path)
+    assert _filter_plot_warnings(caught) == []
+
+    # Figure index 2 is esg_vs_cfp_trends.png
+    trends_fig = captured_figs[2]
+    main_axes = trends_fig.axes[:2]
+    assert len(trends_fig.axes) >= 4, "Expected twin y-axes for ESG alongside ROA and stock_return"
+    for ax in main_axes:
+        loc = ax.xaxis.get_major_locator()
+        assert isinstance(loc, MaxNLocator)
+        assert loc._integer is True
+        ticks = ax.get_xticks()
+        assert all(float(t).is_integer() for t in ticks)
+
+    all_labels = [line.get_label() for ax in trends_fig.axes for line in ax.get_lines()]
+    esg_labels = [lbl for lbl in all_labels if "esg" in lbl.lower()]
+    assert len(esg_labels) >= 2
+
+    # Figure index 3 is pillar_coefficients.png and must include overall 'esg' FE from primary_coefs
+    pillar_fig = captured_figs[3]
+    pillar_ax = pillar_fig.axes[0]
+    legend = pillar_ax.get_legend()
+    assert legend is not None
+    legend_texts = [t.get_text().lower() for t in legend.get_texts()]
+    assert any("esg" in txt for txt in legend_texts)

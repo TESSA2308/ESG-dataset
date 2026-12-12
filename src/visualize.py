@@ -3,6 +3,7 @@ from typing import List
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import pandas as pd
 import seaborn as sns
 
@@ -26,6 +27,54 @@ def _save_figure(fig: plt.Figure, out_path: Path) -> Path:
     fig.savefig(out_path, dpi=300)
     plt.close(fig)
     return out_path
+
+
+def _plot_trend_with_esg(
+    ax: plt.Axes,
+    yearly: pd.DataFrame,
+    y_col: str,
+    y_label: str,
+    title: str,
+    line_label: str,
+    color: str,
+    marker: str,
+) -> None:
+    """Plot a CFP outcome mean on the left y-axis alongside mean ESG on a twin right y-axis."""
+    has_y = y_col in yearly.columns and yearly[y_col].notna().any()
+    has_esg = "esg" in yearly.columns and yearly["esg"].notna().any()
+
+    if has_y:
+        y_df = yearly.dropna(subset=[y_col])
+        ax.plot(y_df["year"], y_df[y_col], marker=marker, color=color, label=line_label)
+
+    ax_esg = ax.twinx()
+    ax_esg.grid(False)
+    if has_esg:
+        esg_df = yearly.dropna(subset=["esg"])
+        ax_esg.plot(
+            esg_df["year"],
+            esg_df["esg"],
+            marker="^",
+            linestyle="--",
+            color="tab:orange",
+            label="Mean ESG Score",
+        )
+        ax_esg.set_ylabel("Mean ESG Score (0–100)")
+    else:
+        ax_esg.set_yticks([])
+
+    if not has_y and not has_esg:
+        _annotate_empty(ax, f"No {y_col.upper()} or ESG trend data available")
+
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax_esg.get_legend_handles_labels()
+    if h1 or h2:
+        ax_esg.legend(h1 + h2, l1 + l2, loc="best", frameon=True)
+
+    ax.xaxis.set_major_locator(mticker.MaxNLocator(integer=True))
+    ax.set_title(title)
+    ax.set_xlabel("Year")
+    ax.set_ylabel(y_label)
 
 
 def generate_figures(
@@ -87,36 +136,46 @@ def generate_figures(
     else:
         yearly = pd.DataFrame()
 
-    if "roa" in yearly.columns and yearly["roa"].notna().any():
-        roa_df = yearly.dropna(subset=["roa"])
-        axes[0].plot(roa_df["year"], roa_df["roa"], marker="o", label="Mean ROA (%)")
-    else:
-        _annotate_empty(axes[0], "No ROA trend data available")
-    axes[0].set_title("Mean ROA Over Time (2019–2023)")
-    axes[0].set_xlabel("Year")
-    axes[0].set_ylabel("ROA (%)")
-
-    if "stock_return" in yearly.columns and yearly["stock_return"].notna().any():
-        ret_df = yearly.dropna(subset=["stock_return"])
-        axes[1].plot(
-            ret_df["year"],
-            ret_df["stock_return"],
-            marker="s",
-            color="tab:green",
-            label="Mean Stock Return (%)",
-        )
-    else:
-        _annotate_empty(axes[1], "No stock return trend data available")
-    axes[1].set_title("Mean Annual Stock Return Over Time (2019–2023)")
-    axes[1].set_xlabel("Year")
-    axes[1].set_ylabel("Total Return (%)")
+    _plot_trend_with_esg(
+        axes[0],
+        yearly,
+        y_col="roa",
+        y_label="ROA (%)",
+        title="Mean ESG vs. ROA Over Time (2019–2023)",
+        line_label="Mean ROA (%)",
+        color="tab:blue",
+        marker="o",
+    )
+    _plot_trend_with_esg(
+        axes[1],
+        yearly,
+        y_col="stock_return",
+        y_label="Total Return (%)",
+        title="Mean ESG vs. Stock Return Over Time (2019–2023)",
+        line_label="Mean Stock Return (%)",
+        color="tab:green",
+        marker="s",
+    )
     saved.append(_save_figure(fig, out_dir / "esg_vs_cfp_trends.png"))
 
-    # 4. E/S/G Pillar FE coefficients comparison
+    # 4. Overall ESG & E/S/G Pillar FE coefficients comparison
     fig, ax = plt.subplots(figsize=(9, 5))
     required_cols = {"estimator", "variable", "dep_var", "coef"}
+    coef_frames: List[pd.DataFrame] = []
+    if not primary_coefs.empty and required_cols.issubset(primary_coefs.columns):
+        esg_sub = (
+            primary_coefs[
+                (primary_coefs["estimator"] == "FE")
+                & (primary_coefs["variable"] == "esg")
+            ][["dep_var", "variable", "coef"]]
+            .dropna(subset=["dep_var", "variable", "coef"])
+            .copy()
+        )
+        if not esg_sub.empty:
+            coef_frames.append(esg_sub)
+
     if not pillar_coefs.empty and required_cols.issubset(pillar_coefs.columns):
-        sub = (
+        pil_sub = (
             pillar_coefs[
                 (pillar_coefs["estimator"] == "FE")
                 & (pillar_coefs["variable"].isin(["env", "soc", "gov"]))
@@ -124,20 +183,24 @@ def generate_figures(
             .dropna(subset=["dep_var", "variable", "coef"])
             .copy()
         )
-        if "model" in sub.columns and (sub["model"] == "pillar_separate").any():
-            sub = sub[sub["model"] == "pillar_separate"].copy()
-    else:
-        sub = pd.DataFrame()
+        if "model" in pil_sub.columns and (pil_sub["model"] == "pillar_separate").any():
+            pil_sub = pil_sub[pil_sub["model"] == "pillar_separate"].copy()
+        if not pil_sub.empty:
+            coef_frames.append(pil_sub[["dep_var", "variable", "coef"]])
 
+    sub = pd.concat(coef_frames, ignore_index=True) if coef_frames else pd.DataFrame()
     if not sub.empty:
-        sns.barplot(data=sub, x="dep_var", y="coef", hue="variable", errorbar=None, ax=ax)
-        ax.legend(title="Pillar")
+        hue_order = [v for v in ("esg", "env", "soc", "gov") if v in set(sub["variable"])]
+        sns.barplot(
+            data=sub, x="dep_var", y="coef", hue="variable", hue_order=hue_order, errorbar=None, ax=ax
+        )
+        ax.legend(title="ESG / Pillar")
     else:
-        _annotate_empty(ax, "No FE pillar coefficients available")
+        _annotate_empty(ax, "No FE ESG/pillar coefficients available")
     ax.axhline(0, color="black", linewidth=0.8, linestyle="--")
-    ax.set_title("Fixed-Effects Pillar Coefficients Across Accounting & Market Outcomes")
+    ax.set_title("Fixed-Effects ESG & Pillar Coefficients Across Financial Outcomes")
     ax.set_xlabel("Dependent Variable")
-    ax.set_ylabel("Coefficient (pp per 1-point pillar increase)")
+    ax.set_ylabel("Coefficient (pp per 1-point score increase)")
     saved.append(_save_figure(fig, out_dir / "pillar_coefficients.png"))
 
     return saved
