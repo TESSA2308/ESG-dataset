@@ -28,14 +28,24 @@ LSEG Workspace
 - Cross-industry analysis
 - Robustness testing
 
+## Quick Start (One-Click Windows Setup)
+1. Clone or download this repository (`https://github.com/TESSA2308/ESG-dataset`).
+2. Make sure **Python 3.11+** is installed (check **"Add Python to PATH"** during install).
+3. Double-click **`setup_and_run.bat`**.
+   - It automatically creates `.venv`, installs all required packages (`requirements.txt`), runs the full econometric pipeline on `data/raw/FTSE100 DATA CLEANING.xlsx`, and opens your interactive results dashboard in the browser at `http://127.0.0.1:8501`.
+
+### Updating Your Data Later
+- **Updated FTSE 100 workbook:** Replace `data/raw/FTSE100 DATA CLEANING.xlsx` locally and click **"Re-run Full Pipeline"** in the dashboard (or double-click `run_project.bat`).
+- **Adding CSRHub cross-check data:** Drop `csrhub.csv` or `csrhub.xlsx` (with columns `ric`, `year`, `csrhub_esg`) into `data/external/` and click **"Re-run Full Pipeline"**.
+- **Re-opening the dashboard later:** Double-click `launch_dashboard.bat` (or open `outputs/dashboard.html` offline).
+
 ## Tools and Technologies
 - Microsoft Excel
-- Python
-- Jupyter Notebook
+- Python (`pandas`, `statsmodels`, `linearmodels`, `scipy`, `matplotlib`, `seaborn`, `flask`)
 - GitHub
 
 ## Data Confidentiality
-The original dataset is obtained through academic access to LSEG Workspace. Licensed data will not be uploaded without appropriate permission.
+The dataset (`data/raw/FTSE100 DATA CLEANING.xlsx`) is obtained through academic access to LSEG Workspace for BUSI1783 dissertation research.
 
 ## Project Status
-Data collection has been completed. Data preparation and preliminary validation are currently in progress. The final analytical dataset and methodology remain subject to review.
+Full econometric pipeline, automated test suite, methodology decisions log (`docs/METHODOLOGY_DECISIONS.md`), and interactive results workbench implemented and verified.

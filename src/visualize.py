@@ -104,8 +104,13 @@ def generate_figures(
             .sort_values(ascending=False)
             .index.tolist()
         )
-        sns.boxplot(data=sector_df, x="trbc_sector", y="esg", order=order, ax=ax)
-        ax.tick_params(axis="x", rotation=30)
+        groups = [sector_df.loc[sector_df["trbc_sector"] == sec, "esg"].to_numpy() for sec in order]
+        bp = ax.boxplot(groups, positions=range(len(order)), patch_artist=True)
+        for patch in bp["boxes"]:
+            patch.set_facecolor("#4C72B0")
+            patch.set_alpha(0.75)
+        ax.set_xticks(range(len(order)))
+        ax.set_xticklabels(order, rotation=30, ha="right")
     else:
         _annotate_empty(ax, "No sector ESG data available")
 
@@ -117,7 +122,22 @@ def generate_figures(
     # 2. Correlation heatmap
     fig, ax = plt.subplots(figsize=(8, 6))
     if not corr_df.empty and corr_df.notna().any().any():
-        sns.heatmap(corr_df, annot=True, fmt=".2f", cmap="coolwarm", center=0, ax=ax)
+        vals = corr_df.to_numpy(dtype=float)
+        im = ax.imshow(vals, cmap="coolwarm", vmin=-1.0, vmax=1.0, aspect="auto")
+        ax.grid(False)
+        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        labels = [str(c) for c in corr_df.columns]
+        row_labels = [str(r) for r in corr_df.index]
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, rotation=45, ha="right")
+        ax.set_yticks(range(len(row_labels)))
+        ax.set_yticklabels(row_labels)
+        for i in range(vals.shape[0]):
+            for j in range(vals.shape[1]):
+                v = vals[i, j]
+                if pd.notna(v):
+                    txt_color = "white" if abs(v) > 0.55 else "black"
+                    ax.text(j, i, f"{v:.2f}", ha="center", va="center", color=txt_color, fontsize=8)
     else:
         _annotate_empty(ax, "No correlation data available")
     ax.set_title("Pearson Correlation Matrix")

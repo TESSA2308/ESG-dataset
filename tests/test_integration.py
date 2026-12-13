@@ -14,7 +14,8 @@ EXPECTED_FIGURES = [
 
 
 def test_end_to_end_pipeline_on_real_workbook_if_available(tmp_path: Path) -> None:
-    real_xlsx = Path("D:/sulu/FTSE100 DATA CLEANING.xlsx")
+    repo_xlsx = Path(__file__).resolve().parents[1] / "data" / "raw" / "FTSE100 DATA CLEANING.xlsx"
+    real_xlsx = repo_xlsx if repo_xlsx.exists() else Path("D:/sulu/FTSE100 DATA CLEANING.xlsx")
     if not real_xlsx.exists():
         pytest.skip(f"Workbook not found: {real_xlsx}")
     cfg = tmp_path / "config.yaml"

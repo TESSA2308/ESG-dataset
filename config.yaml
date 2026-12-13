@@ -1,4 +1,4 @@
-input_excel: "D:/sulu/FTSE100 DATA CLEANING.xlsx"
+input_excel: "data/raw/FTSE100 DATA CLEANING.xlsx"
 processed_dir: "data/processed"
 external_dir: "data/external"
 outputs_tables_dir: "outputs/tables"
